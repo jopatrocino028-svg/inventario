@@ -1,0 +1,111 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventario Pro 360</title>
+<style>
+:root{--bg:#e8ecef;--card:#fff;--tx:#17232e;--mu:#5b6b78;--ln:#c5ced6;--ac:#ffc400;--bad:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#121b23;--card:#1c2934;--tx:#eef3f6;--mu:#9fb0bd;--ln:#364755;--bad:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
+header{background:var(--ac);color:#17232e;padding:16px;font:800 22px system-ui}
+main{max-width:720px;margin:auto;padding:12px}
+input,select,button{font:inherit;width:100%;padding:11px;margin:4px 0;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--tx)}
+button{font-weight:700;cursor:pointer}.p{background:var(--ac);border-color:var(--ac);color:#17232e}
+.row{display:flex;gap:6px}
+.it{background:var(--card);border-left:8px solid var(--ln);padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;gap:10px}
+.low{border-left-color:var(--bad)}.low b{color:var(--bad)}b{font-size:20px}small{color:var(--mu);display:block}
+.it button{width:auto;font-size:13px;padding:6px 10px}
+dialog{background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:8px;width:min(94vw,420px)}
+#msg{position:fixed;bottom:12px;left:12px;right:12px;background:var(--tx);color:var(--bg);padding:12px;border-radius:6px;z-index:9}
+[hidden]{display:none!important}
+</style></head><body>
+<header>Inventario Pro 360</header><main>
+<section id="login" hidden>
+ <input id="key" placeholder="Clave publicable (sb_publishable_… o anon)">
+ <input id="mail" type="email" placeholder="Correo"><input id="pass" type="password" placeholder="Contraseña">
+ <button class="p" id="enter">Entrar</button>
+</section>
+<section id="app" hidden>
+ <div class="row"><button class="p" id="new">Nuevo material</button><button id="hist">Movimientos</button></div>
+ <input id="q" type="search" placeholder="Buscar por código, nombre o ubicación">
+ <label><input type="checkbox" id="only" style="width:auto"> Solo stock bajo (<span id="n">0</span>)</label>
+ <div id="list"></div>
+ <div class="row"><button id="csv">Exportar a Excel (CSV)</button><button id="out">Salir</button></div>
+</section></main>
+<dialog id="dlg"><h3 id="dt"></h3><div id="df"></div><div class="row"><button id="no">Cancelar</button><button class="p" id="ok">Guardar</button></div></dialog>
+<div id="msg" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const URL_SB='https://riodsnyhgwjhofdwxths.supabase.co';
+const $=id=>document.getElementById(id);
+let db,mats=[],save;
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function say(t,where){const m=$('msg');(where||document.body).append(m);m.textContent=t;m.hidden=false;setTimeout(()=>m.hidden=true,4000)}
+function show(on){$('app').hidden=!on;$('login').hidden=on}
+async function load(){
+ const {data,error}=await db.from('materiales').select('*').order('nombre');
+ if(error)return say(error.message);
+ mats=data;draw();
+}
+const low=m=>Number(m.cantidad)<=Number(m.stock_minimo);
+function draw(){
+ const q=$('q').value.toLowerCase();
+ $('n').textContent=mats.filter(low).length;
+ $('list').innerHTML=mats.map((m,i)=>(!$('only').checked||low(m))&&[m.codigo,m.nombre,m.ubicacion].join(' ').toLowerCase().includes(q)?
+ `<div class="it ${low(m)?'low':''}"><div>${esc(m.nombre||m.descripcion)}<small>${esc(m.codigo)}, ${esc(m.ubicacion||'sin ubicación')}</small><div class="row"><button data-a="entrada" data-i="${i}">Entrada</button><button data-a="salida" data-i="${i}">Salida</button><button data-a="edit" data-i="${i}">Editar</button></div></div><div><b>${esc(m.cantidad??0)}</b><small>${esc(m.unidad)}</small></div></div>`:'').join('')||'<p>No hay materiales que mostrar.</p>';
+}
+function open(title,fields,fn){
+ $('dt').textContent=title;
+ $('df').innerHTML=fields.map(([k,l,v,t])=>`<label>${l}<input id="f_${k}" type="${t||'text'}" step="any" min="0" value="${esc(v)}"></label>`).join('');
+ $('ok').hidden=!fn;save=fn;$('dlg').showModal();
+}
+const val=k=>$('f_'+k).value.trim();
+function material(m){
+ const f=[['nombre','Nombre',m?.nombre],['descripcion','Descripción',m?.descripcion],['unidad','Unidad (pza, kg, m)',m?.unidad],['ubicacion','Ubicación',m?.ubicacion],['stock_minimo','Stock mínimo',m?.stock_minimo??0,'number']];
+ if(!m)f.unshift(['codigo','Código'],['cantidad','Cantidad inicial',0,'number']);
+ open(m?'Editar material':'Nuevo material',f,async()=>{
+  const d={};f.forEach(([k,,,t])=>d[k]=t?Number(val(k)):val(k));
+  if(!m&&!d.codigo||!d.nombre)return {message:'Escribe el código y el nombre'};
+  return (await(m?db.from('materiales').update(d).eq('id',m.id):db.from('materiales').insert(d))).error;
+ });
+}
+function move(m,tipo){
+ open(`Registrar ${tipo}: ${m.nombre||m.codigo}`,[['cantidad','Cantidad','','number'],['area','Área o responsable']],async()=>
+  (await db.from('movimientos').insert({codigo_material:m.codigo,tipo_movimiento:tipo,cantidad:Number(val('cantidad')),area:val('area')})).error);
+}
+$('list').onclick=e=>{const {a,i}=e.target.dataset;if(a)a=='edit'?material(mats[i]):move(mats[i],a)};
+$('new').onclick=()=>material();
+$('ok').onclick=async()=>{$('ok').disabled=true;const er=await save();$('ok').disabled=false;
+ if(er)return say(er.code=='23505'?'Ese código ya existe':er.message,$('dlg'));
+ $('dlg').close();document.body.append($('msg'));say('Guardado');load()};
+$('no').onclick=()=>{$('dlg').close();document.body.append($('msg'))};
+$('hist').onclick=async()=>{
+ const {data,error}=await db.from('movimientos').select('*').order('id',{ascending:false}).limit(100);
+ if(error)return say(error.message);
+ open('Últimos movimientos',[],null);
+ $('df').innerHTML=data.map(v=>`<div class="it"><div>${esc(v.tipo_movimiento)}: ${esc(v.codigo_material)}<small>${esc(v.area)} ${v.fecha?new Date(v.fecha).toLocaleString('es'):''}</small></div><b>${esc(v.cantidad)}</b></div>`).join('')||'<p>Aún no hay movimientos.</p>';
+};
+$('q').oninput=$('only').onchange=draw;
+$('csv').onclick=()=>{
+ const k=['codigo','nombre','descripcion','cantidad','unidad','stock_minimo','ubicacion'];
+ const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob(['\ufeff'+[k.join(','),...mats.map(m=>k.map(x=>cell(m[x])).join(','))].join('\r\n')],{type:'text/csv'}));
+ a.download='inventario.csv';a.click();
+};
+async function start(key){
+ db=supabase.createClient(URL_SB,key);
+ const {data}=await db.auth.getSession();
+ show(!!data.session);if(data.session)load();
+}
+$('enter').onclick=async()=>{
+ const key=$('key').value.trim();if(!key)return say('Pega la clave publicable');
+ if(key.startsWith('sb_secret'))return say('Esa es la clave secreta. Usa la publicable.');
+ db=supabase.createClient(URL_SB,key);
+ const {error}=await db.auth.signInWithPassword({email:$('mail').value.trim(),password:$('pass').value});
+ if(error)return say('No se pudo entrar: '+error.message);
+ store.set('sbkey',key);show(true);load();
+};
+$('out').onclick=async()=>{await db.auth.signOut();show(false)};
+const k=store.get('sbkey');$('key').value=k||'';
+k?start(k):show(false);
+</script></body></html>
