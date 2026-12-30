@@ -354,8 +354,22 @@ act.respaldo=async()=>{
 };
 act.vaciar=()=>open('Confirmar vaciado','<p>Escribe tu contraseña y pulsa Guardar para borrar todo.</p>'+inputs([['clave','Contraseña','','password']]),
  async()=>(await db.rpc('vaciar_datos',{p_clave:$('f_clave').value})).error);
-
-
+// Preguntar antes de salir (todos los usuarios)
+let saliendo=false;
+const aviso=document.createElement('dialog');
+aviso.innerHTML='<h3>¿Quieres salir?</h3><div class="row"><button id="salirNo">No</button><button class="p" id="salirSi">Sí</button></div>';
+document.body.appendChild(aviso);
+const navBase=$('nav').onclick;
+$('nav').onclick=e=>{
+ if(e.target.dataset.t!='out')return navBase(e);
+ aviso.showModal();
+};
+$('salirNo').onclick=()=>aviso.close();
+$('salirSi').onclick=()=>{saliendo=true;aviso.close();navBase({target:{dataset:{t:'out'}}})};
+window.addEventListener('beforeunload',e=>{
+ if(saliendo||$('nav').hidden)return;
+ e.preventDefault();e.returnValue='';
+});
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
