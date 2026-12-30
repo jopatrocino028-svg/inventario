@@ -268,6 +268,30 @@ async function camara(){
   if(!$('dlg').open)parar();else $('dlg').addEventListener('close',()=>{if(!listo){listo=true;parar()}},{once:true});
  }catch(e){say('No se pudo abrir la cámara. Permite el acceso en tu navegador.')}
 }
+ // Mostrar la descripción del material
+const cardsBase=cards;
+cards=()=>{
+ const html=cardsBase();
+ if(tab=='usr')return html;
+ const caja=document.createElement('div');caja.innerHTML=html;
+ caja.querySelectorAll('.c').forEach((c,n)=>{
+  const m=tab=='inv'?mats[c.querySelector('[data-i]').dataset.i]:mats.find(x=>x.codigo==rows[n].codigo_material);
+  if(!m)return;
+  const texto=[tab=='inv'?'':m.nombre,m.descripcion].filter(Boolean).join(': ');
+  if(texto)c.querySelector('b').insertAdjacentHTML('afterend','<small>'+esc(texto)+'</small>');
+ });
+ return caja.innerHTML;
+};
+const leerBase=leer;
+leer=c=>{
+ const ok=leerBase(c);
+ if(ok){
+  const p=$('df').querySelector('p');
+  const m=mats.find(x=>x.codigo==p.firstChild.textContent);
+  if(m&&m.descripcion)p.insertAdjacentHTML('afterbegin',esc(m.descripcion)+'<br>');
+ }
+ return ok;
+};
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
