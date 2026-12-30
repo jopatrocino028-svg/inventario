@@ -330,6 +330,32 @@ material=m=>{
   return (await(m?db.from('materiales').update(d).eq('id',m.id):db.from('materiales').insert(d))).error;
  });
 };
+ // Pestaña "Vaciar": solo administrador principal
+let principal=false;
+const loadBase=load;
+load=async()=>{
+ const r=await db.rpc('es_principal');principal=r.data===true;
+ if(tab=='del'){if(principal)return draw();tab='inv'}
+ return loadBase();
+};
+const drawBase=draw;
+draw=()=>{
+ if(tab=='del'){
+  $('view').innerHTML='<div class="c"><h3>Vaciar toda la información</h3><p>Borra materiales, movimientos y averías. Los usuarios se conservan. No se puede deshacer.</p><button data-a="respaldo">Descargar respaldo en Excel</button><button data-a="vaciar" style="background:var(--bad);border-color:var(--bad);color:#fff">Vaciar todo</button></div>';
+  $('nav').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t=='del'));
+ }else drawBase();
+ if(principal&&!$('nav').querySelector('[data-t="del"]'))
+  $('nav').querySelector('[data-t="out"]').insertAdjacentHTML('beforebegin','<button data-t="del" class="'+(tab=='del'?'on':'')+'">🔒 Vaciar</button>');
+};
+act.respaldo=async()=>{
+ const wb=XLSX.utils.book_new();
+ for(const t of ['materiales','movimientos','averias'])XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(await todos(t)),t);
+ XLSX.writeFile(wb,'respaldo_inventario.xlsx');
+};
+act.vaciar=()=>open('Confirmar vaciado','<p>Escribe tu contraseña y pulsa Guardar para borrar todo.</p>'+inputs([['clave','Contraseña','','password']]),
+ async()=>(await db.rpc('vaciar_datos',{p_clave:$('f_clave').value})).error);
+
+
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
