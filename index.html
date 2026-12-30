@@ -78,16 +78,21 @@ async function load(){
  const t={inv:'materiales',mov:'movimientos',av:'averias'}[tab];
  const m=await db.from('materiales').select('*').order('nombre');
  if(m.error)return say(m.error.message);
- mats=m.data;
+ mats=m.data.sort((a,b)=>String(a.ubicacion||'').localeCompare(String(b.ubicacion||''))||String(a.nombre||'').localeCompare(String(b.nombre||'')));
  if(tab=='dash'){movs=await todos('movimientos');avs=await todos('averias');return draw()}
  if(tab=='usr'){const r=await db.rpc('listar_usuarios');if(r.error)return say(r.error.message);rows=r.data}
  else if(tab!='inv'){const r=await db.from(t).select('*').order('id',{ascending:false}).limit(1000);if(r.error)return say(r.error.message);rows=r.data}
  draw();
 }
+const lugar=m=>String(m.ubicacion||'').trim()||'Sin ubicación';
+const lugares=()=>[...new Map(mats.map(m=>String(m.ubicacion||'').trim()).filter(Boolean).map(x=>[x.toLowerCase(),x])).values()];
+const casillas=(sel=[])=>'<p>Almacenes asignados (el administrador ve todos):</p>'+[...new Map([...lugares(),...sel].map(x=>[x.toLowerCase(),x])).values()].map(x=>`<label style="display:block"><input type="checkbox" class="alm" style="width:auto" value="${esc(x)}" ${sel.some(y=>y.toLowerCase()==x.toLowerCase())?'checked':''}> ${esc(x)}</label>`).join('')+'<input id="otro" placeholder="Otro almacén (opcional)">';
+const marcados=()=>[...document.querySelectorAll('#df .alm:checked')].map(x=>x.value).concat($('otro').value.trim()||[]);
+const asignar=async(correo,lista)=>(await db.rpc('asignar_almacenes',{p_correo:correo,p_almacenes:lista})).error;
 function cards(){
- if(tab=='inv')return mats.map((m,i)=>[m.codigo,m.nombre,m.ubicacion].join(' ').toLowerCase().includes(q)?
-  `<div class="c ${Number(m.cantidad)<=Number(m.stock_minimo)?'low':''}"><b>${esc(m.nombre)}</b><small>${esc(m.codigo)}, ${esc(m.ubicacion||'sin ubicación')}</small><div class="big">${esc(m.cantidad??0)} <small style="display:inline">${esc(m.unidad)}</small></div><div class="row">${[['entrada','Entrada'],['salida','Salida'],['averia','Avería'],['qr','QR'],...(admin?[['edit','Editar']]:[])].map(([a,l])=>`<button data-a="${a}" data-i="${i}">${l}</button>`).join('')}</div></div>`:'').join('');
- return rows.map((r,i)=>tab=='usr'?`<div class="c"><b>${esc(r.nombre||r.correo)}</b><small>${esc(r.correo)}, ${esc(r.rol||'sin rol')}</small><div class="row"><button data-a="clave" data-i="${i}">Cambiar contraseña</button><button data-a="quitar" data-i="${i}">Eliminar</button></div></div>`:
+ let previo;if(tab=='inv')return mats.map((m,i)=>[m.codigo,m.nombre,m.ubicacion].join(' ').toLowerCase().includes(q)?
+  (lugar(m)!==previo?`<h3>${esc(previo=lugar(m))}</h3>`:'')+`<div class="c ${Number(m.cantidad)<=Number(m.stock_minimo)?'low':''}"><b>${esc(m.nombre)}</b><small>${esc(m.codigo)}, ${esc(m.ubicacion||'sin ubicación')}</small><div class="big">${esc(m.cantidad??0)} <small style="display:inline">${esc(m.unidad)}</small></div><div class="row">${[['entrada','Entrada'],['salida','Salida'],['averia','Avería'],['qr','QR'],...(admin?[['edit','Editar']]:[])].map(([a,l])=>`<button data-a="${a}" data-i="${i}">${l}</button>`).join('')}</div></div>`:'').join('');
+ return rows.map((r,i)=>tab=='usr'?`<div class="c"><b>${esc(r.nombre||r.correo)}</b><small>${esc(r.correo)}, ${esc(r.rol||'sin rol')}</small><small>Almacenes: ${esc(r.rol=='admin'?'todos':(r.almacenes||[]).join(', ')||'ninguno')}</small><div class="row"><button data-a="almacenes" data-i="${i}">Almacenes</button><button data-a="clave" data-i="${i}">Cambiar contraseña</button><button data-a="quitar" data-i="${i}">Eliminar</button></div></div>`:
   `<div class="c"><b>${esc(r.codigo_material)}: ${esc(r.cantidad)}</b><small>${esc(tab=='av'?r.motivo:r.tipo_movimiento+' '+(r.area||''))}</small><small>${date(r.fecha)}</small>${tab!='av'?'':r.estado=='reparada'||r.estado=='descartada'?`<b>${ESTADOS[r.estado]}</b>`:`<div class="row"><b>${ESTADOS[r.estado]}</b><button data-a="estado" data-i="${i}">Mover estado</button></div>`}</div>`).join('');
 }
 function draw(){
@@ -171,7 +176,11 @@ const act={
   open(m.nombre,'<div id="qr"></div><p>Haz una captura de pantalla para imprimirlo.</p>',null);new QRCode($('qr'),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M})},
  csv:()=>tab=='dash'?download('analisis_abc',analisis().lista):download({inv:'inventario',mov:'movimientos',av:'averias'}[tab],tab=='inv'?mats:rows),
  importar:()=>importar(),
- usuario:()=>open('Crear usuario',inputs([['nombre','Nombre'],['correo','Correo','','email'],['clave','Contraseña (mínimo 8)','','password']])+select('rol','Rol',[['operador','Operador'],['admin','Administrador']]),async()=>(await db.rpc('crear_usuario',{p_correo:val('correo'),p_clave:val('clave'),p_nombre:val('nombre'),p_rol:val('rol')})).error),
+ usuario:()=>open('Crear usuario',inputs([['nombre','Nombre'],['correo','Correo','','email'],['clave','Contraseña (mínimo 8)','','password']])+select('rol','Rol',[['operador','Operador'],['admin','Administrador']])+casillas(),async()=>{
+  const correo=val('correo'),lista=marcados();
+  const x=await db.rpc('crear_usuario',{p_correo:correo,p_clave:val('clave'),p_nombre:val('nombre'),p_rol:val('rol')});
+  return x.error||await asignar(correo,lista)}),
+ almacenes:u=>open('Almacenes de '+(u.nombre||u.correo),casillas(u.almacenes||[]),()=>asignar(u.correo,marcados())),
  clave:u=>open('Nueva contraseña',inputs([['clave','Contraseña (mínimo 8)','','password']]),async()=>(await db.rpc('cambiar_clave',{p_id:u.id,p_clave:val('clave')})).error),
  quitar:u=>open('Eliminar usuario',`<p>Se eliminará ${esc(u.correo)}. Pulsa Guardar para confirmar.</p>`,async()=>(await db.rpc('quitar_usuario',{p_id:u.id})).error)
 };
