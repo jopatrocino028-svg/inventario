@@ -385,6 +385,39 @@ act.csv=()=>{
  XLSX.utils.book_append_sheet(libro,hoja,'Inventario');
  XLSX.writeFile(libro,'inventario.xlsx');
 };
+ // Diseño de entrada: Inventario 360
+document.title='Inventario 360';
+document.querySelector('header').textContent='Inventario 360';
+document.head.insertAdjacentHTML('beforeend',`<style>
+body:has(#login:not([hidden])){background:linear-gradient(#050a2e,#3b4a9f) fixed;padding-bottom:0}
+body:has(#login:not([hidden])) header{display:none}
+#login{background:none;border:0;box-shadow:none;max-width:440px;margin:auto;color:#fff;text-align:center}
+#login .logo{width:100%;max-width:300px;background:#fff;border-radius:24px;padding:8px}
+#login p{color:#9db4ff;margin:8px 0 18px}
+#login .tabs,#login .caja{background:#ffffff14;border:1px solid #ffffff30;border-radius:16px;padding:6px;display:flex;gap:4px;margin-bottom:18px}
+#login .caja{display:block;padding:18px;text-align:left}
+#login input{background:#0c1650;border-color:#ffffff30;color:#fff;margin-bottom:14px}
+#login input::placeholder{color:#aab8e8}
+#login .tabs button{background:none;border:0;color:#fff;margin:0}
+#login .tabs button.on,#login #enter{background:#2196f3;border:0;color:#fff}
+#login #ver{margin:-8px 0 14px;background:none;border:0;color:#9db4ff}
+</style>`);
+$('login').classList.remove('c');
+$('login').insertAdjacentHTML('afterbegin','<img class="logo" src="logo.png" alt="Inventario 360"><p>Control de Inventario Industrial</p><div class="tabs"><button class="on">Gerencia</button><button>Operador</button></div><div class="caja"><label>Email</label></div>');
+const caja=$('login').querySelector('.caja');
+caja.append($('mail'));
+caja.insertAdjacentHTML('beforeend','<label>Contraseña</label>');
+caja.append($('pass'));
+caja.insertAdjacentHTML('beforeend','<button id="ver">👁 Mostrar contraseña</button>');
+caja.append($('enter'));
+$('enter').textContent='Ingresar';
+$('mail').placeholder='gerente@empresa.com';
+$('ver').onclick=()=>{$('pass').type=$('pass').type=='password'?'text':'password'};
+$('pass').onkeydown=e=>{if(e.key=='Enter')$('enter').click()};
+$('login').querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+ $('login').querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x==b));
+ $('mail').placeholder=b.textContent=='Gerencia'?'gerente@empresa.com':'operador@empresa.com';
+});
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
