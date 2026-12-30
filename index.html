@@ -60,7 +60,9 @@ function analisis(){
  const total=Object.values(uso).reduce((a,b)=>a+b,0);let ac=0;
  const lista=mats.map(m=>({codigo:m.codigo,nombre:m.nombre,consumo:uso[m.codigo]||0,existencia:Number(m.cantidad)||0})).sort((a,b)=>b.consumo-a.consumo);
  lista.forEach(x=>{const previo=total?ac/total:0;x.abc=!x.consumo?'C':previo<.8?'A':previo<.95?'B':'C';ac+=x.consumo;x.rotacion=x.existencia?(x.consumo/x.existencia).toFixed(2):x.consumo?'Agotado':'0.00'});
- return {lista,total,mes,averias:avs.filter(en).reduce((a,x)=>a+Number(x.cantidad),0)};
+ const porOp={};sal.forEach(x=>porOp[x.operario]=(porOp[x.operario]||0)+Number(x.cantidad));
+ const detalle=sal.slice().reverse().map(x=>({fecha:date(x.fecha),operario:x.operario,codigo:x.codigo_material,material:mats.find(m=>m.codigo==x.codigo_material)?.nombre||'',cantidad:x.cantidad,area:x.area||''}));
+ return {porOp,detalle,lista,total,mes,averias:avs.filter(en).reduce((a,x)=>a+Number(x.cantidad),0)};
 }
 function barras(a){const max=Math.max(1,...a.map(x=>x[1]));return a.map(([l,v])=>`<small>${esc(l)}: ${v}</small><div class="bar" style="width:${v/max*100}%"></div>`).join('')||'<small>Sin salidas registradas.</small>'}
 function tablero(){
@@ -69,19 +71,24 @@ function tablero(){
  <div class="k">${kpi('Existencia total',mats.reduce((a,m)=>a+Number(m.cantidad||0),0))}${kpi('Consumo del periodo',d.total)}${kpi('Con stock bajo',mats.filter(m=>Number(m.cantidad)<=Number(m.stock_minimo)).length)}${kpi('Unidades averiadas',d.averias)}</div>
  <div class="c"><b>Consumo por mes</b>${barras(Object.entries(d.mes).sort().slice(-12))}</div>
  <div class="c"><b>Más consumidos</b>${barras(d.lista.filter(x=>x.consumo).slice(0,8).map(x=>[x.nombre,x.consumo]))}</div>
+ <div class="c"><b>Consumo por operario</b>${barras(Object.entries(d.porOp).sort((a,b)=>b[1]-a[1]))}</div>
+ <div class="c"><b>Últimos consumos</b>${d.detalle.slice(0,20).map(x=>`<p><b>${esc(x.operario)}</b>: ${esc(x.cantidad)} de ${esc(x.material||x.codigo)}<small>${esc(x.fecha)} ${esc(x.area)}</small></p>`).join('')||'<small>Sin salidas registradas.</small>'}<button data-a="consumos">Exportar consumos</button></div>
  <div class="c"><b>Clasificación ABC</b><select id="clase"><option value="">Todas las clases</option>${['A','B','C'].map(c=>`<option ${c==clase?'selected':''}>${c}</option>`).join('')}</select>
  <table><tr><th>Material</th><th>Consumo</th><th>Exist.</th><th>Rot.</th><th>ABC</th></tr>${d.lista.filter(x=>!clase||x.abc==clase).map(x=>`<tr><td>${esc(x.nombre)}</td><td>${x.consumo}</td><td>${x.existencia}</td><td>${x.rotacion}</td><td><b>${x.abc}</b></td></tr>`).join('')}</table>
  <small>Rotación: consumo del periodo entre la existencia actual.</small><button data-a="csv">Exportar análisis ABC</button></div>`;
  $('desde').onchange=e=>{desde=e.target.value;draw()};$('hasta').onchange=e=>{hasta=e.target.value;draw()};$('clase').onchange=e=>{clase=e.target.value;draw()};
 }
+let nombres={};
+const conOperario=a=>a.map(x=>({...x,operario:nombres[x.usuario_id]||'Sin registrar'}));
 async function load(){
+ const n=await db.rpc('nombres_usuarios');if(n.error)say('Falta ejecutar operarios.sql');else nombres=Object.fromEntries(n.data.map(u=>[u.id,u.nombre]));
  const t={inv:'materiales',mov:'movimientos',av:'averias'}[tab];
  const m=await db.from('materiales').select('*').order('nombre');
  if(m.error)return say(m.error.message);
  mats=m.data.sort((a,b)=>String(a.ubicacion||'').localeCompare(String(b.ubicacion||''))||String(a.nombre||'').localeCompare(String(b.nombre||'')));
- if(tab=='dash'){movs=await todos('movimientos');avs=await todos('averias');return draw()}
+ if(tab=='dash'){movs=conOperario(await todos('movimientos'));avs=conOperario(await todos('averias'));return draw()}
  if(tab=='usr'){const r=await db.rpc('listar_usuarios');if(r.error)return say(r.error.message);rows=r.data}
- else if(tab!='inv'){const r=await db.from(t).select('*').order('id',{ascending:false}).limit(1000);if(r.error)return say(r.error.message);rows=r.data}
+ else if(tab!='inv'){const r=await db.from(t).select('*').order('id',{ascending:false}).limit(1000);if(r.error)return say(r.error.message);rows=conOperario(r.data)}
  draw();
 }
 const lugar=m=>String(m.ubicacion||'').trim()||'Sin ubicación';
@@ -93,7 +100,7 @@ function cards(){
  let previo;if(tab=='inv')return mats.map((m,i)=>[m.codigo,m.nombre,m.ubicacion].join(' ').toLowerCase().includes(q)?
   (lugar(m)!==previo?`<h3>${esc(previo=lugar(m))}</h3>`:'')+`<div class="c ${Number(m.cantidad)<=Number(m.stock_minimo)?'low':''}"><b>${esc(m.nombre)}</b><small>${esc(m.codigo)}, ${esc(m.ubicacion||'sin ubicación')}</small><div class="big">${esc(m.cantidad??0)} <small style="display:inline">${esc(m.unidad)}</small></div><div class="row">${[['entrada','Entrada'],['salida','Salida'],['averia','Avería'],['qr','QR'],...(admin?[['edit','Editar']]:[])].map(([a,l])=>`<button data-a="${a}" data-i="${i}">${l}</button>`).join('')}</div></div>`:'').join('');
  return rows.map((r,i)=>tab=='usr'?`<div class="c"><b>${esc(r.nombre||r.correo)}</b><small>${esc(r.correo)}, ${esc(r.rol||'sin rol')}</small><small>Almacenes: ${esc(r.rol=='admin'?'todos':(r.almacenes||[]).join(', ')||'ninguno')}</small><div class="row"><button data-a="almacenes" data-i="${i}">Almacenes</button><button data-a="clave" data-i="${i}">Cambiar contraseña</button><button data-a="quitar" data-i="${i}">Eliminar</button></div></div>`:
-  `<div class="c"><b>${esc(r.codigo_material)}: ${esc(r.cantidad)}</b><small>${esc(tab=='av'?r.motivo:r.tipo_movimiento+' '+(r.area||''))}</small><small>${date(r.fecha)}</small>${tab!='av'?'':r.estado=='reparada'||r.estado=='descartada'?`<b>${ESTADOS[r.estado]}</b>`:`<div class="row"><b>${ESTADOS[r.estado]}</b><button data-a="estado" data-i="${i}">Mover estado</button></div>`}</div>`).join('');
+  `<div class="c"><b>${esc(r.codigo_material)}: ${esc(r.cantidad)}</b><small>${esc(tab=='av'?r.motivo:r.tipo_movimiento+' '+(r.area||''))}</small><small>Operario: ${esc(r.operario)}</small><small>${date(r.fecha)}</small>${tab!='av'?'':r.estado=='reparada'||r.estado=='descartada'?`<b>${ESTADOS[r.estado]}</b>`:`<div class="row"><b>${ESTADOS[r.estado]}</b><button data-a="estado" data-i="${i}">Mover estado</button></div>`}</div>`).join('');
 }
 function draw(){
  if(tab=='dash')tablero();else{
@@ -167,6 +174,7 @@ function importar(){
  };
 }
 const act={
+ consumos:()=>download('consumos_por_operario',analisis().detalle),
  camara:()=>camara(),
  nuevo:()=>material(),edit:m=>material(m),
  entrada:m=>move(m,'entrada'),salida:m=>move(m,'salida'),
