@@ -81,6 +81,7 @@ function tablero(){
 let nombres={};
 const conOperario=a=>a.map(x=>({...x,operario:nombres[x.usuario_id]||'Sin registrar'}));
 async function load(){
+ if(!admin&&(tab=='dash'||tab=='usr'))tab='inv';
  const n=await db.rpc('nombres_usuarios');if(n.error)say('Falta ejecutar operarios.sql');else nombres=Object.fromEntries(n.data.map(u=>[u.id,u.nombre]));
  const t={inv:'materiales',mov:'movimientos',av:'averias'}[tab];
  const m=await db.from('materiales').select('*').order('nombre');
@@ -109,7 +110,7 @@ function draw(){
  $('view').innerHTML=top+'<div id="list">'+(cards()||'<p>Todavía no hay registros.</p>')+'</div>';
  if($('q'))$('q').oninput=e=>{q=e.target.value.toLowerCase();$('list').innerHTML=cards()};
  }
- $('nav').innerHTML=[['dash','Tablero'],['inv','Inventario'],['mov','Movimientos'],['av','Averías'],...(admin?[['usr','Usuarios']]:[])].map(([k,l])=>`<button data-t="${k}" class="${k==tab?'on':''}">${l}</button>`).join('')+'<button data-t="out">Salir</button>';
+ $('nav').innerHTML=[...(admin?[['dash','Tablero']]:[]),['inv','Inventario'],['mov','Movimientos'],['av','Averías'],...(admin?[['usr','Usuarios']]:[])].map(([k,l])=>`<button data-t="${k}" class="${k==tab?'on':''}">${l}</button>`).join('')+'<button data-t="out">Salir</button>';
 }
 function download(name,list){
  if(!list.length)return say('No hay datos para exportar');
@@ -209,7 +210,7 @@ async function enter(){
  const {data:{session}}=await db.auth.getSession();
  $('login').hidden=!!session;$('nav').hidden=!session;if(!session)return;
  const r=await db.from('perfiles').select('rol').eq('id',session.user.id).maybeSingle();
- admin=r.data?.rol=='admin';load();
+ admin=r.data?.rol=='admin';tab=admin?'dash':'inv';load();
 }
 $('enter').onclick=async()=>{
  const {error}=await db.auth.signInWithPassword({email:$('mail').value.trim(),password:$('pass').value});
