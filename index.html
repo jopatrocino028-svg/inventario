@@ -292,6 +292,41 @@ leer=c=>{
  }
  return ok;
 };
+ // Fila y columna
+const posicion=m=>'F'+(m.fila||'-')+' C'+(m.columna||'-');
+const cards2=cards;
+cards=()=>{
+ const html=cards2();
+ if(tab!='inv')return html;
+ const caja=document.createElement('div');caja.innerHTML=html;
+ caja.querySelectorAll('.c').forEach(c=>{
+  const m=mats[c.querySelector('[data-i]').dataset.i];
+  if(!m.fila&&!m.columna)return;
+  if(admin){
+   const t='<span style="font-size:12px"> · '+esc(posicion(m))+'</span>';
+   if(m.descripcion)c.querySelector('b').nextElementSibling.insertAdjacentHTML('beforeend',t);
+   else c.querySelector('b').insertAdjacentHTML('afterend','<small>'+t+'</small>');
+  }else c.querySelector('.big').insertAdjacentHTML('beforebegin','<div class="row" style="margin:8px 0">'+[['Fila',m.fila],['Columna',m.columna]].map(([n,v])=>'<div style="border:2px solid var(--ac);border-radius:12px;text-align:center;padding:6px">'+n+'<div class="big">'+esc(v||'-')+'</div></div>').join('')+'</div>');
+ });
+ return caja.innerHTML;
+};
+const leer2=leer;
+leer=c=>{
+ const ok=leer2(c);
+ const k=c.includes('?')?new URLSearchParams(c.slice(c.indexOf('?'))).get('m')||c:c;
+ const m=mats.find(x=>String(x.codigo).toLowerCase()==k.toLowerCase());
+ if(ok&&m&&(m.fila||m.columna))$('df').querySelector('p').insertAdjacentHTML('beforeend',admin?'<small>'+esc(posicion(m))+'</small>':'<br><b class="big">Fila '+esc(m.fila||'-')+', columna '+esc(m.columna||'-')+'</b>');
+ return ok;
+};
+material=m=>{
+ const f=[['nombre','Nombre',m?.nombre],['descripcion','Descripción',m?.descripcion],['unidad','Unidad',m?.unidad],['ubicacion','Ubicación',m?.ubicacion],['fila','Fila',m?.fila],['columna','Columna',m?.columna],['stock_minimo','Stock mínimo',m?.stock_minimo??0,'number']];
+ if(!m)f.unshift(['codigo','Código'],['cantidad','Cantidad inicial',0,'number']);
+ open(m?'Editar material':'Nuevo material',inputs(f),async()=>{
+  const d={};f.forEach(([k,,,t])=>d[k]=t?num(val(k)):val(k));
+  if(!m&&!d.codigo||!d.nombre)return {message:'Escribe el código y el nombre'};
+  return (await(m?db.from('materiales').update(d).eq('id',m.id):db.from('materiales').insert(d))).error;
+ });
+};
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
