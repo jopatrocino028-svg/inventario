@@ -328,6 +328,43 @@ act.csv=async()=>{
  a.download='inventario.xlsx';a.click();
 };
 
+// Diseño moderno del inventario y tablero
+document.head.insertAdjacentHTML('beforeend',`<style>
+.m{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border-radius:16px;padding:12px;margin:8px 0;box-shadow:0 6px 18px #1b2f7a1f}
+.m.bajo{box-shadow:inset 4px 0 var(--bad),0 6px 18px #1b2f7a1f}
+.ic{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.cod{background:#2563eb22;color:var(--ac);border-radius:6px;padding:2px 7px;font:700 12px ui-monospace,monospace;margin-right:6px}
+.m .desc{font-size:13px;margin:4px 0 2px}.m small,.cant small{font-size:11px}
+.cant{text-align:right;font-size:calc(var(--num,30px)*.7);font-weight:800}.bajo .cant,.bajo .cant small{color:var(--bad)}
+.acc{grid-column:1/-1;display:flex;gap:5px}.acc button{flex:1;margin:0;padding:6px 2px;border:0;border-radius:8px;font-size:12px;background:#8892b022}
+.acc [data-a=entrada]{background:#10b98126;color:#0a9a62}.acc [data-a=salida]{background:#ef444426;color:var(--bad)}
+details{border-bottom:1px solid var(--ln);padding:9px 0}summary{display:flex;gap:8px;align-items:center;cursor:pointer}summary .nom{flex:1}summary em{font-style:normal;font-weight:800;background:#f59e0b33;border-radius:6px;padding:0 7px}
+details div{background:#2563eb12;border-radius:12px;padding:10px;margin-top:8px;font-size:13px}
+</style>`);
+const miles=v=>Number(v||0).toLocaleString('en',{maximumFractionDigits:2});
+const cardsViejas=cards;
+cards=()=>{
+ if(tab!='inv')return cardsViejas();
+ let previo;
+ return mats.map((m,i)=>{
+  if(![m.codigo,m.nombre,m.descripcion,m.ubicacion].join(' ').toLowerCase().includes(q))return '';
+  const bajo=Number(m.cantidad)<=Number(m.stock_minimo);
+  const titulo=lugar(m)!==previo?`<h3>${esc(previo=lugar(m))}</h3>`:'';
+  const botones=[['entrada','＋ Entrada'],['salida','− Salida'],['averia','⚠ Avería'],['qr','▦ QR'],...(admin?[['edit','✎ Editar']]:[])].map(([a,l])=>`<button data-a="${a}" data-i="${i}">${l}</button>`).join('');
+  return titulo+`<div class="m ${bajo?'bajo':''}"><div class="ic">${esc(String(m.codigo).slice(-2))}</div><div><span class="cod">${esc(m.codigo)}</span><b>${esc(m.nombre)}</b><div class="desc">${esc(m.descripcion||'Sin descripción')}</div><small>📍 ${esc(m.ubicacion||'Sin ubicación')}${m.fila||m.columna?` · Fila ${esc(m.fila||'-')} · Columna ${esc(m.columna||'-')}`:''}</small></div><div class="cant">${miles(m.cantidad)}<small>${esc(m.unidad||'')} ${bajo?'Stock bajo':'Disponible'}</small></div><div class="acc">${botones}</div></div>`;
+ }).join('');
+};
+const tableroViejo=tablero;
+tablero=()=>{
+ tableroViejo();
+ const total=$('view').querySelector('.kpi .big');total.textContent=miles(total.textContent);
+ const tabla=$('view').querySelector('table');
+ tabla.outerHTML=analisis().lista.filter(x=>!clase||x.abc==clase).map(x=>{
+  const m=mats.find(y=>y.codigo==x.codigo)||{};
+  return `<details><summary><span class="cod">${esc(x.codigo)}</span><span class="nom">${esc(x.nombre)}</span><b>${miles(x.existencia)}</b><em>${x.abc}</em>›</summary><div><b>${esc(m.descripcion||'Sin descripción')}</b><br>Existencia: ${miles(x.existencia)} ${esc(m.unidad||'')}<br>Consumo: ${miles(x.consumo)} · Rotación: ${esc(x.rotacion)}<br>📍 ${esc(m.ubicacion||'Sin ubicación')} · Fila ${esc(m.fila||'-')} · Columna ${esc(m.columna||'-')}</div></details>`;
+ }).join('');
+};
+
 // Diseño de entrada: Inventario 360
 document.title='Inventario 360';
 document.querySelector('header').textContent='Inventario 360';
