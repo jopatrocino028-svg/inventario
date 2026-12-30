@@ -14,7 +14,7 @@ button{font-weight:600}.p{background:var(--ac);border-color:var(--ac);color:#fff
 .low{border-color:var(--bad);border-width:2px}.big{font-size:30px;font-weight:800}small{color:var(--mu);display:block}
 .row button{font-size:14px;padding:8px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;background:var(--card);border-top:1px solid var(--ln);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
-nav button{border:0;font-size:13px}nav .on{background:var(--ac);color:#fff}
+nav button{border:0;font-size:11px;padding:10px 2px}.k{display:grid;grid-template-columns:1fr 1fr;gap:8px}.k .c{margin:0}.bar{height:10px;background:var(--ac);border-radius:6px;margin:4px 0 10px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 3px;border-bottom:1px solid var(--ln);text-align:right}td:first-child,th:first-child{text-align:left}nav .on{background:var(--ac);color:#fff}
 dialog{background:var(--bg);color:var(--tx);border:0;border-radius:18px;width:min(94vw,420px)}
 #qr{background:#fff;padding:16px;width:max-content;margin:auto}
 #msg{position:fixed;top:12px;left:12px;right:12px;background:var(--tx);color:var(--bg);padding:12px;border-radius:12px;z-index:9}
@@ -22,7 +22,7 @@ dialog{background:var(--bg);color:var(--tx);border:0;border-radius:18px;width:mi
 </style></head><body>
 <header>Inventario Pro 360</header><main>
 <section id="login" hidden class="c">
-<input id="key" placeholder="Clave publicable"><input id="mail" type="email" placeholder="Correo"><input id="pass" type="password" placeholder="Contraseña"><button class="p" id="enter">Entrar</button></section>
+<input id="mail" type="email" placeholder="Correo"><input id="pass" type="password" placeholder="Contraseña"><button class="p" id="enter">Entrar</button></section>
 <section id="view"></section></main>
 <nav id="nav" hidden></nav>
 <dialog id="dlg"><h3 id="dt"></h3><div id="df"></div><div class="row"><button id="no">Cerrar</button><button class="p" id="ok">Guardar</button></div></dialog>
@@ -31,10 +31,11 @@ dialog{background:var(--bg);color:var(--tx);border:0;border-radius:18px;width:mi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const SB='https://riodsnyhgwjhofdwxths.supabase.co';
+const KEY='sb_publishable_oKf_MZwdwcl4m_CazVjxFg_KXnUjIC_';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-let db,key,admin=false,tab='inv',mats=[],rows=[],save,q='';
+let db,admin=false,tab='dash',movs=[],avs=[],desde='',hasta='',clase='',mats=[],rows=[],save,q='';
 function say(t){const m=$('msg');($('dlg').open?$('dlg'):document.body).append(m);m.textContent=t;m.hidden=false;setTimeout(()=>m.hidden=true,4000)}
 const val=k=>$('f_'+k).value.trim();
 function open(title,html,fn){$('dt').textContent=title;$('df').innerHTML=html;save=fn;$('ok').hidden=!fn;$('dlg').showModal()}
@@ -49,11 +50,34 @@ async function ficha(code){
  $('view').innerHTML=error||!m?'<div class="c">No se pudo mostrar este material.</div>':
  `<div class="c"><h2>${esc(m.nombre)}</h2><small>${esc(m.codigo)}</small><p>${esc(m.descripcion)}</p><div class="big">${esc(m.cantidad)} ${esc(m.unidad)}</div><small>Disponible ahora</small><p>Ubicación: ${esc(m.ubicacion||'sin definir')}</p></div>`;
 }
+async function todos(t){let a=[];for(let i=0;;i+=1000){const x=await db.from(t).select('*').order('id').range(i,i+999);if(x.error){say(x.error.message);return a}a=a.concat(x.data);if(x.data.length<1000)return a}}
+function analisis(){
+ const en=x=>{if(!x.fecha)return !desde&&!hasta;const d=new Date(x.fecha).toLocaleDateString('sv');return(!desde||d>=desde)&&(!hasta||d<=hasta)};
+ const sal=movs.filter(x=>x.tipo_movimiento=='salida'&&en(x)),uso={},mes={};
+ sal.forEach(x=>{uso[x.codigo_material]=(uso[x.codigo_material]||0)+Number(x.cantidad);if(x.fecha){const k=new Date(x.fecha).toLocaleDateString('sv').slice(0,7);mes[k]=(mes[k]||0)+Number(x.cantidad)}});
+ const total=Object.values(uso).reduce((a,b)=>a+b,0);let ac=0;
+ const lista=mats.map(m=>({codigo:m.codigo,nombre:m.nombre,consumo:uso[m.codigo]||0,existencia:Number(m.cantidad)||0})).sort((a,b)=>b.consumo-a.consumo);
+ lista.forEach(x=>{const previo=total?ac/total:0;x.abc=!x.consumo?'C':previo<.8?'A':previo<.95?'B':'C';ac+=x.consumo;x.rotacion=x.existencia?(x.consumo/x.existencia).toFixed(2):x.consumo?'Agotado':'0.00'});
+ return {lista,total,mes,averias:avs.filter(en).reduce((a,x)=>a+Number(x.cantidad),0)};
+}
+function barras(a){const max=Math.max(1,...a.map(x=>x[1]));return a.map(([l,v])=>`<small>${esc(l)}: ${v}</small><div class="bar" style="width:${v/max*100}%"></div>`).join('')||'<small>Sin salidas registradas.</small>'}
+function tablero(){
+ const d=analisis(),kpi=(t,v)=>`<div class="c"><small>${t}</small><div class="big">${v}</div></div>`;
+ $('view').innerHTML=`<div class="row"><label>Desde<input type="date" id="desde" value="${desde}"></label><label>Hasta<input type="date" id="hasta" value="${hasta}"></label></div>
+ <div class="k">${kpi('Existencia total',mats.reduce((a,m)=>a+Number(m.cantidad||0),0))}${kpi('Consumo del periodo',d.total)}${kpi('Con stock bajo',mats.filter(m=>Number(m.cantidad)<=Number(m.stock_minimo)).length)}${kpi('Unidades averiadas',d.averias)}</div>
+ <div class="c"><b>Consumo por mes</b>${barras(Object.entries(d.mes).sort().slice(-12))}</div>
+ <div class="c"><b>Más consumidos</b>${barras(d.lista.filter(x=>x.consumo).slice(0,8).map(x=>[x.nombre,x.consumo]))}</div>
+ <div class="c"><b>Clasificación ABC</b><select id="clase"><option value="">Todas las clases</option>${['A','B','C'].map(c=>`<option ${c==clase?'selected':''}>${c}</option>`).join('')}</select>
+ <table><tr><th>Material</th><th>Consumo</th><th>Exist.</th><th>Rot.</th><th>ABC</th></tr>${d.lista.filter(x=>!clase||x.abc==clase).map(x=>`<tr><td>${esc(x.nombre)}</td><td>${x.consumo}</td><td>${x.existencia}</td><td>${x.rotacion}</td><td><b>${x.abc}</b></td></tr>`).join('')}</table>
+ <small>Rotación: consumo del periodo entre la existencia actual.</small><button data-a="csv">Exportar análisis ABC</button></div>`;
+ $('desde').onchange=e=>{desde=e.target.value;draw()};$('hasta').onchange=e=>{hasta=e.target.value;draw()};$('clase').onchange=e=>{clase=e.target.value;draw()};
+}
 async function load(){
  const t={inv:'materiales',mov:'movimientos',av:'averias'}[tab];
  const m=await db.from('materiales').select('*').order('nombre');
  if(m.error)return say(m.error.message);
  mats=m.data;
+ if(tab=='dash'){movs=await todos('movimientos');avs=await todos('averias');return draw()}
  if(tab=='usr'){const r=await db.rpc('listar_usuarios');if(r.error)return say(r.error.message);rows=r.data}
  else if(tab!='inv'){const r=await db.from(t).select('*').order('id',{ascending:false}).limit(1000);if(r.error)return say(r.error.message);rows=r.data}
  draw();
@@ -65,11 +89,13 @@ function cards(){
   `<div class="c"><b>${esc(r.codigo_material)}: ${esc(r.cantidad)}</b><small>${esc(tab=='av'?r.motivo:r.tipo_movimiento+' '+(r.area||''))}</small><small>${date(r.fecha)}</small>${tab!='av'?'':r.estado=='reparada'||r.estado=='descartada'?`<b>${ESTADOS[r.estado]}</b>`:`<div class="row"><b>${ESTADOS[r.estado]}</b><button data-a="estado" data-i="${i}">Mover estado</button></div>`}</div>`).join('');
 }
 function draw(){
+ if(tab=='dash')tablero();else{
  const top={inv:`<input id="q" type="search" placeholder="Buscar material" value="${esc(q)}">${admin?'<div class="row"><button class="p" data-a="nuevo">Nuevo material</button><button data-a="importar">Importar CSV</button></div>':''}<button data-a="csv">Exportar inventario</button>`,
   mov:'<button data-a="csv">Exportar movimientos</button>',av:'<button data-a="csv">Exportar averías</button>',usr:'<button class="p" data-a="usuario">Crear usuario</button>'}[tab];
  $('view').innerHTML=top+'<div id="list">'+(cards()||'<p>Todavía no hay registros.</p>')+'</div>';
  if($('q'))$('q').oninput=e=>{q=e.target.value.toLowerCase();$('list').innerHTML=cards()};
- $('nav').innerHTML=[['inv','Inventario'],['mov','Movimientos'],['av','Averías'],...(admin?[['usr','Usuarios']]:[])].map(([k,l])=>`<button data-t="${k}" class="${k==tab?'on':''}">${l}</button>`).join('')+'<button data-t="out">Salir</button>';
+ }
+ $('nav').innerHTML=[['dash','Tablero'],['inv','Inventario'],['mov','Movimientos'],['av','Averías'],...(admin?[['usr','Usuarios']]:[])].map(([k,l])=>`<button data-t="${k}" class="${k==tab?'on':''}">${l}</button>`).join('')+'<button data-t="out">Salir</button>';
 }
 function download(name,list){
  if(!list.length)return say('No hay datos para exportar');
@@ -96,9 +122,9 @@ const act={
  entrada:m=>move(m,'entrada'),salida:m=>move(m,'salida'),
  averia:m=>open('Reportar avería: '+m.nombre,inputs([['cantidad','Cantidad dañada','','number'],['motivo','Motivo']]),async()=>(await db.from('averias').insert({codigo_material:m.codigo,cantidad:num(val('cantidad')),motivo:val('motivo')})).error),
  estado:r=>open('Mover avería',select('estado','Nuevo estado',Object.entries(ESTADOS)),async()=>(await db.from('averias').update({estado:val('estado')}).eq('id',r.id)).error),
- qr:m=>{const url=location.origin+location.pathname+'?m='+encodeURIComponent(m.codigo)+'&k='+encodeURIComponent(key);
+ qr:m=>{const url=location.origin+location.pathname+'?m='+encodeURIComponent(m.codigo);
   open(m.nombre,'<div id="qr"></div><p>Haz una captura de pantalla para imprimirlo.</p>',null);new QRCode($('qr'),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M})},
- csv:()=>download({inv:'inventario',mov:'movimientos',av:'averias'}[tab],tab=='inv'?mats:rows),
+ csv:()=>tab=='dash'?download('analisis_abc',analisis().lista):download({inv:'inventario',mov:'movimientos',av:'averias'}[tab],tab=='inv'?mats:rows),
  importar:()=>open('Importar materiales','<p>Archivo CSV con las columnas: codigo, nombre, descripcion, cantidad, unidad, ubicacion, stock_minimo. Los códigos que ya existen no cambian.</p><input id="file" type="file" accept=".csv">',async()=>{
   const f=$('file').files[0];if(!f)return {message:'Elige un archivo'};
   const d=parse(await f.text()).filter(r=>r.codigo&&r.nombre).map(r=>({codigo:r.codigo,nombre:r.nombre,descripcion:r.descripcion||'',unidad:r.unidad||'',ubicacion:r.ubicacion||'',cantidad:num(r.cantidad),stock_minimo:num(r.stock_minimo)}));
@@ -128,17 +154,11 @@ async function enter(){
  admin=r.data?.rol=='admin';load();
 }
 $('enter').onclick=async()=>{
- key=$('key').value.trim();if(!key||key.startsWith('sb_secret'))return say('Pega la clave publicable');
- db=supabase.createClient(SB,key);
  const {error}=await db.auth.signInWithPassword({email:$('mail').value.trim(),password:$('pass').value});
  if(error)return say('No se pudo entrar. Revisa los datos.');
- store.set('sbkey',key);enter();
+ enter();
 };
-const params=new URLSearchParams(location.search),code=params.get('m');
-if(code){
- db=supabase.createClient(SB,params.get('k')||'x',{auth:{persistSession:false}});ficha(code);
-}else{
- key=store.get('sbkey');$('key').value=key||'';
- if(key){db=supabase.createClient(SB,key);enter()}else $('login').hidden=false;
-}
+const code=new URLSearchParams(location.search).get('m');
+if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
+else{db=supabase.createClient(SB,KEY);enter()}
 </script></body></html>
