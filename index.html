@@ -36,6 +36,7 @@ dialog{background:var(--bg);color:var(--tx);border:0;border-radius:18px;width:mi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
 const SB='https://riodsnyhgwjhofdwxths.supabase.co';
 const KEY='sb_publishable_oKf_MZwdwcl4m_CazVjxFg_KXnUjIC_';
@@ -308,15 +309,21 @@ window.addEventListener('beforeunload',e=>{if(saliendo||$('nav').hidden)return;e
 CAMPOS.fila=['Fila','fila'];
 CAMPOS.columna=['Columna','columna'];
 const csvBase=act.csv;
-act.csv=()=>{
+act.csv=async()=>{
  if(tab!='inv')return csvBase();
+ if(!window.ExcelJS)return say('No se pudo cargar Excel. Revisa el internet y recarga.');
  const cols=['codigo','nombre','descripcion','cantidad','unidad','ubicacion','fila','columna','stock_minimo'];
- const hoja=XLSX.utils.aoa_to_sheet([cols.map(k=>CAMPOS[k][0]),...mats.map(m=>cols.map(k=>m[k]??''))]);
- hoja['!cols']=[14,28,40,12,10,18,8,10,14].map(wch=>({wch}));
- hoja['!autofilter']={ref:hoja['!ref']};
- const libro=XLSX.utils.book_new();
- XLSX.utils.book_append_sheet(libro,hoja,'Inventario');
- XLSX.writeFile(libro,'inventario.xlsx');
+ const anchos=[16,28,42,12,12,20,10,12,16];
+ const libro=new ExcelJS.Workbook(),hoja=libro.addWorksheet('Inventario',{views:[{state:'frozen',ySplit:1}]});
+ const filas=mats.map(m=>cols.map(k=>m[k]??''));
+ hoja.addTable({name:'Inventario',ref:'A1',headerRow:true,style:{theme:'TableStyleMedium2',showRowStripes:true},
+  columns:cols.map(k=>({name:CAMPOS[k][0],filterButton:true})),rows:filas.length?filas:[cols.map(()=>'')]});
+ anchos.forEach((w,i)=>hoja.getColumn(i+1).width=w);
+ const borde={style:'thin',color:{argb:'FF8EA9DB'}};
+ hoja.eachRow(f=>f.eachCell({includeEmpty:true},c=>{c.border={top:borde,left:borde,bottom:borde,right:borde}}));
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([await libro.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+ a.download='inventario.xlsx';a.click();
 };
 
 // Diseño de entrada: Inventario 360
@@ -326,7 +333,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 body:has(#login:not([hidden])){background:linear-gradient(#050a2e,#3b4a9f) fixed;min-height:100vh;padding-bottom:0}
 body:has(#login:not([hidden])) header{display:none}
 #login{background:none;border:0;box-shadow:none;max-width:440px;margin:auto;color:#fff;text-align:center}
-#login .logo{width:100%;max-width:300px;background:#fff;border-radius:24px;padding:8px}
+#login .logo{width:100%;max-width:160px;background:#fff;border-radius:16px;padding:6px}
 #login p{color:#fff;font-size:24px;font-weight:800;margin:16px 0 20px}
 #login .tabs,#login .caja{background:#ffffff14;border:1px solid #ffffff30;border-radius:16px;padding:6px;display:flex;gap:4px;margin-bottom:18px}
 #login .caja{display:block;padding:18px;text-align:left}
