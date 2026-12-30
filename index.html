@@ -370,6 +370,21 @@ window.addEventListener('beforeunload',e=>{
  if(saliendo||$('nav').hidden)return;
  e.preventDefault();e.returnValue='';
 });
+ // Exportar inventario a Excel como plantilla
+CAMPOS.fila=['Fila','fila'];
+CAMPOS.columna=['Columna','columna'];
+const csvBase=act.csv;
+act.csv=()=>{
+ if(tab!='inv')return csvBase();
+ const cols=['codigo','nombre','descripcion','cantidad','unidad','ubicacion','fila','columna','stock_minimo'];
+ const filas=[cols.map(k=>CAMPOS[k][0]),...mats.map(m=>cols.map(k=>m[k]??''))];
+ const hoja=XLSX.utils.aoa_to_sheet(filas);
+ hoja['!cols']=[14,28,40,12,10,18,8,10,14].map(wch=>({wch}));
+ hoja['!autofilter']={ref:hoja['!ref']};
+ const libro=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(libro,hoja,'Inventario');
+ XLSX.writeFile(libro,'inventario.xlsx');
+};
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
