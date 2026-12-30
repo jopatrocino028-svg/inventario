@@ -29,6 +29,8 @@ dialog{background:var(--bg);color:var(--tx);border:0;border-radius:18px;width:mi
 <div id="msg" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
 const SB='https://riodsnyhgwjhofdwxths.supabase.co';
 const KEY='sb_publishable_oKf_MZwdwcl4m_CazVjxFg_KXnUjIC_';
@@ -53,7 +55,7 @@ async function ficha(code){
 async function todos(t){let a=[];for(let i=0;;i+=1000){const x=await db.from(t).select('*').order('id').range(i,i+999);if(x.error){say(x.error.message);return a}a=a.concat(x.data);if(x.data.length<1000)return a}}
 function analisis(){
  const en=x=>{if(!x.fecha)return !desde&&!hasta;const d=new Date(x.fecha).toLocaleDateString('sv');return(!desde||d>=desde)&&(!hasta||d<=hasta)};
- const sal=movs.filter(x=>x.tipo_movimiento=='salida'&&en(x)),uso={},mes={};
+ const sal=movs.filter(x=>x.tipo_movimiento=='salida'&&x.area!=AJUSTE&&en(x)),uso={},mes={};
  sal.forEach(x=>{uso[x.codigo_material]=(uso[x.codigo_material]||0)+Number(x.cantidad);if(x.fecha){const k=new Date(x.fecha).toLocaleDateString('sv').slice(0,7);mes[k]=(mes[k]||0)+Number(x.cantidad)}});
  const total=Object.values(uso).reduce((a,b)=>a+b,0);let ac=0;
  const lista=mats.map(m=>({codigo:m.codigo,nombre:m.nombre,consumo:uso[m.codigo]||0,existencia:Number(m.cantidad)||0})).sort((a,b)=>b.consumo-a.consumo);
@@ -90,7 +92,7 @@ function cards(){
 }
 function draw(){
  if(tab=='dash')tablero();else{
- const top={inv:`<input id="q" type="search" placeholder="Buscar material" value="${esc(q)}">${admin?'<div class="row"><button class="p" data-a="nuevo">Nuevo material</button><button data-a="importar">Importar CSV</button></div>':''}<button data-a="csv">Exportar inventario</button>`,
+ const top={inv:`<input id="q" type="search" placeholder="Buscar material" value="${esc(q)}">${admin?'<div class="row"><button class="p" data-a="nuevo">Nuevo material</button><button data-a="importar">Importar Excel</button></div>':''}<div class="row"><button class="p" data-a="camara">Escanear</button><button data-a="csv">Exportar inventario</button></div>`,
   mov:'<button data-a="csv">Exportar movimientos</button>',av:'<button data-a="csv">Exportar averías</button>',usr:'<button class="p" data-a="usuario">Crear usuario</button>'}[tab];
  $('view').innerHTML=top+'<div id="list">'+(cards()||'<p>Todavía no hay registros.</p>')+'</div>';
  if($('q'))$('q').oninput=e=>{q=e.target.value.toLowerCase();$('list').innerHTML=cards()};
@@ -117,7 +119,50 @@ function parse(text){
  return body.filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(head.map((k,i)=>[k.trim().toLowerCase(),(r[i]||'').trim()])));
 }
 const num=v=>Number(String(v||0).replace(',','.'));
+const AJUSTE='Ajuste por importación';
+const CAMPOS={codigo:['Código','codigo','cod','sku','clave','referencia','ref','idmaterial','codigomaterial','item'],nombre:['Nombre','nombre','material','producto','articulo','nombredelmaterial'],descripcion:['Descripción','descripcion','detalle','detalles'],cantidad:['Cantidad','cantidad','existencia','existencias','stock','inventario','disponible','cant'],unidad:['Unidad','unidad','um','medida','unidaddemedida'],ubicacion:['Ubicación','ubicacion','lugar','almacen','localizacion','estante'],stock_minimo:['Stock mínimo','stockminimo','minimo','stockmin']};
+const limpio=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function cifra(v){if(typeof v=='number')return v;let t=String(v).trim().replace(/\s/g,'');if(!t)return null;t=/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)?t.replace(/,/g,''):t.replace(',','.');const n=Number(t);return Number.isFinite(n)&&n>=0?n:NaN}
+function importar(){
+ let head=[],body=[];
+ open('Importar materiales','<p>Elige un archivo de Excel o CSV.</p><input id="file" type="file" accept=".xlsx,.xls,.csv,.ods"><div id="mapa"></div>',async()=>{
+  if(!body.length)return {message:'Elige un archivo con datos'};
+  const col={};for(const k in CAMPOS)col[k]=$('m_'+k).value===''?-1:Number($('m_'+k).value);
+  if(col.codigo<0&&col.nombre<0)return {message:'Indica la columna del código o del nombre'};
+  const usadas=Object.values(col),filas=new Map();
+  for(let n=0;n<body.length;n++){const f=body[n],v=k=>col[k]<0?'':String(f[col[k]]??'').trim();
+   const codigo=v('codigo')||v('nombre');if(!codigo)continue;
+   const d={codigo};for(const k of ['nombre','descripcion','unidad','ubicacion'])if(v(k))d[k]=v(k);
+   for(const k of ['cantidad','stock_minimo'])if(col[k]>=0){const x=cifra(f[col[k]]??'');if(Number.isNaN(x))return {message:`Número no válido en el material ${codigo}`};if(x!==null)d[k]=x}
+   const extra=head.map((h,i)=>!usadas.includes(i)&&String(f[i]??'').trim()?`${h}: ${f[i]}`:'').filter(Boolean).join('; ');
+   if(extra)d.descripcion=[d.descripcion,extra].filter(Boolean).join('; ');
+   if(filas.has(codigo))return {message:'El código '+codigo+' está repetido en el archivo'};
+   filas.set(codigo,d);
+  }
+  const act=await db.from('materiales').select('*');if(act.error)return act.error;
+  const hay=new Map(act.data.map(m=>[m.codigo,m]));
+  const nuevos=[...filas.values()].filter(d=>!hay.has(d.codigo)).map(d=>({nombre:d.codigo,descripcion:'',unidad:'',ubicacion:'',cantidad:0,stock_minimo:0,...d}));
+  if(nuevos.length){const x=await db.from('materiales').insert(nuevos);if(x.error)return x.error}
+  for(const d of filas.values()){const m=hay.get(d.codigo);if(!m)continue;
+   const {codigo,cantidad,...det}=d;
+   if(Object.keys(det).length){const x=await db.from('materiales').update(det).eq('id',m.id);if(x.error)return x.error}
+   const dif=cantidad===undefined?0:Math.round((cantidad-Number(m.cantidad||0))*1000)/1000;
+   if(dif){const x=await db.from('movimientos').insert({codigo_material:codigo,tipo_movimiento:dif>0?'entrada':'salida',cantidad:Math.abs(dif),area:AJUSTE});if(x.error)return x.error}
+  }
+ });
+ $('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const csv=/\.csv$/i.test(f.name);
+  const wb=csv?XLSX.read(await f.text(),{type:'string',raw:true}):XLSX.read(await f.arrayBuffer(),{type:'array'});
+  const t=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
+  const conocidos=Object.values(CAMPOS).flatMap(a=>a.slice(1));
+  const h=Math.max(0,t.slice(0,20).findIndex(x=>x.filter(c=>conocidos.includes(limpio(c))).length>1));
+  head=(t[h]||[]).map(String);body=t.slice(h+1).filter(x=>x.some(c=>String(c).trim()));
+  $('mapa').innerHTML=`<p>${body.length} filas. Revisa las columnas y pulsa Guardar. La cantidad del archivo reemplaza la existencia.</p>`+Object.entries(CAMPOS).map(([k,a])=>{const g=head.findIndex(x=>a.slice(1).includes(limpio(x)));return `<label>${a[0]}<select id="m_${k}"><option value="">No está en el archivo</option>${head.map((x,i)=>`<option value="${i}" ${i==g?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`}).join('');
+ };
+}
 const act={
+ camara:()=>camara(),
  nuevo:()=>material(),edit:m=>material(m),
  entrada:m=>move(m,'entrada'),salida:m=>move(m,'salida'),
  averia:m=>open('Reportar avería: '+m.nombre,inputs([['cantidad','Cantidad dañada','','number'],['motivo','Motivo']]),async()=>(await db.from('averias').insert({codigo_material:m.codigo,cantidad:num(val('cantidad')),motivo:val('motivo')})).error),
@@ -125,11 +170,7 @@ const act={
  qr:m=>{const url=location.origin+location.pathname+'?m='+encodeURIComponent(m.codigo);
   open(m.nombre,'<div id="qr"></div><p>Haz una captura de pantalla para imprimirlo.</p>',null);new QRCode($('qr'),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M})},
  csv:()=>tab=='dash'?download('analisis_abc',analisis().lista):download({inv:'inventario',mov:'movimientos',av:'averias'}[tab],tab=='inv'?mats:rows),
- importar:()=>open('Importar materiales','<p>Archivo CSV con las columnas: codigo, nombre, descripcion, cantidad, unidad, ubicacion, stock_minimo. Los códigos que ya existen no cambian.</p><input id="file" type="file" accept=".csv">',async()=>{
-  const f=$('file').files[0];if(!f)return {message:'Elige un archivo'};
-  const d=parse(await f.text()).filter(r=>r.codigo&&r.nombre).map(r=>({codigo:r.codigo,nombre:r.nombre,descripcion:r.descripcion||'',unidad:r.unidad||'',ubicacion:r.ubicacion||'',cantidad:num(r.cantidad),stock_minimo:num(r.stock_minimo)}));
-  if(!d.length)return {message:'No encontré filas con codigo y nombre'};
-  return (await db.from('materiales').upsert(d,{onConflict:'codigo',ignoreDuplicates:true})).error}),
+ importar:()=>importar(),
  usuario:()=>open('Crear usuario',inputs([['nombre','Nombre'],['correo','Correo','','email'],['clave','Contraseña (mínimo 8)','','password']])+select('rol','Rol',[['operador','Operador'],['admin','Administrador']]),async()=>(await db.rpc('crear_usuario',{p_correo:val('correo'),p_clave:val('clave'),p_nombre:val('nombre'),p_rol:val('rol')})).error),
  clave:u=>open('Nueva contraseña',inputs([['clave','Contraseña (mínimo 8)','','password']]),async()=>(await db.rpc('cambiar_clave',{p_id:u.id,p_clave:val('clave')})).error),
  quitar:u=>open('Eliminar usuario',`<p>Se eliminará ${esc(u.correo)}. Pulsa Guardar para confirmar.</p>`,async()=>(await db.rpc('quitar_usuario',{p_id:u.id})).error)
@@ -158,6 +199,35 @@ $('enter').onclick=async()=>{
  if(error)return say('No se pudo entrar. Revisa los datos.');
  enter();
 };
+let buf='',ultima=0;
+document.addEventListener('keydown',e=>{
+ if(!$('login').hidden||$('dlg').open||!$('nav').innerHTML)return;
+ const t=e.target,buscador=t.id=='q';
+ if(!buscador&&/INPUT|SELECT|TEXTAREA/.test(t.tagName))return;
+ if(Date.now()-ultima>1000)buf='';ultima=Date.now();
+ if(e.key.length==1){buf+=e.key;return}
+ if(e.key!='Enter')return;
+ let c=(buscador?t.value:buf).trim();buf='';if(!c)return;
+ e.preventDefault();
+ if(leer(c)&&buscador){t.value='';q='';$('list').innerHTML=cards()}
+});
+function leer(c){
+ if(c.includes('?'))c=new URLSearchParams(c.slice(c.indexOf('?'))).get('m')||c;
+ const m=mats.find(x=>String(x.codigo).toLowerCase()==c.toLowerCase());
+ if(!m)return say('No hay ningún material con el código '+c);
+ open(m.nombre,`<p>${esc(m.codigo)}<br>Existencia: <b>${esc(m.cantidad)} ${esc(m.unidad)}</b><br>Ubicación: ${esc(m.ubicacion||'sin definir')}</p><div class="row">${[['entrada','Entrada'],['salida','Salida'],['averia','Avería']].map(([a,l])=>`<button data-s="${a}">${l}</button>`).join('')}</div>`,null);
+ $('df').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{$('dlg').close();act[b.dataset.s](m)});
+ return true;
+}
+async function camara(){
+ open('Escanear con la cámara','<div id="cam"></div>',null);
+ const lector=new Html5Qrcode('cam');let listo=false;
+ const parar=()=>lector.stop().catch(()=>{});
+ try{
+  await lector.start({facingMode:'environment'},{fps:10,qrbox:{width:240,height:180}},async c=>{if(listo)return;listo=true;await parar();$('dlg').close();leer(c.trim())});
+  if(!$('dlg').open)parar();else $('dlg').addEventListener('close',()=>{if(!listo){listo=true;parar()}},{once:true});
+ }catch(e){say('No se pudo abrir la cámara. Permite el acceso en tu navegador.')}
+}
 const code=new URLSearchParams(location.search).get('m');
 if(code){db=supabase.createClient(SB,KEY,{auth:{persistSession:false}});ficha(code)}
 else{db=supabase.createClient(SB,KEY);enter()}
